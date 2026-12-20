@@ -1,0 +1,62 @@
+# 방화벽 컨테이너와 웹 컨테이너를 분리하고, 웹은 내부망에만 연결한다.
+#   클라이언트 → (호스트 80/2222) → firewall(external) → firewall(internal) → web
+name: secure-web
+
+services:
+  firewall:
+    build: ./firewall
+    container_name: firewall
+    hostname: firewall
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN                  # iptables 규칙을 적용할 권한은 방화벽에만 준다
+    sysctls:
+      net.ipv4.ip_forward: "1"     # 외부 → 웹 서버로 패킷 전달
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD를 설정하세요 (.env)}
+      ADMIN_IPS: ${ADMIN_IPS:?ADMIN_IPS를 설정하세요 (.env)}
+      WEB_IP: 172.21.0.10
+    ports:
+      - "80:80"                    # 웹 서비스
+      - "2222:22"                  # 관리자 SSH (허용 IP만)
+    networks:
+      external:
+        ipv4_address: 172.20.0.2
+      internal:
+        ipv4_address: 172.21.0.2
+
+  web:
+    image: nginx:1.27-alpine       # 공개 공식 이미지
+    container_name: web
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true     # 컨테이너 안에서 권한 상승 방지
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+    healthcheck:                   # 5초마다 웹 서버 정상 작동 확인
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      internal:
+        ipv4_address: 172.21.0.10  # 포트를 열지 않음: 외부에서 직접 접근 불가
+    depends_on:
+      - firewall
+
+networks:
+  external:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+  internal:
+    internal: true                 # 호스트·인터넷으로 나가는 경로가 없는 내부망
+    ipam:
+      config:
+        - subnet: 172.21.0.0/24

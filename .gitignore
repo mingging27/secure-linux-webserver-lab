@@ -1,0 +1,3 @@
+# 실제 관리자 비밀번호와 허용 IP는 올리지 않아요 (.env.example 을 복사해서 사용)
+.env
+.DS_Store
